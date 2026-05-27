@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>פוקימון RPG 3D - עולם ענק וסוגים משולבים</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #11131c; text-align: center; color: #fff; margin: 0; padding: 10px; }
+        .game-container { background: #1a1b29; max-width: 800px; margin: 0 auto; padding: 15px; border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.7); border: 4px solid #ffcb05; position: relative; }
+        h2, h3 { color: #ffcb05; margin: 5px 0; }
+        .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(17, 19, 28, 0.98); z-index: 10; display: flex; flex-direction: column; justify-content: center; align-items: center; border-radius: 11px; }
+        .setup-options { display: flex; gap: 15px; margin-top: 20px; }
+        .card { background: #222538; border: 2px solid #3b4cca; padding: 15px; border-radius: 10px; cursor: pointer; transition: 0.2s; width: 120px; }
+        .card:hover { transform: scale(1.05); border-color: #ffcb05; }
+        #canvas-container { width: 760px; height: 380px; margin: 0 auto 10px auto; border-radius: 8px; overflow: hidden; border: 3px solid #3b4cca; background-color: #000; }
+        .status-bar { display: grid; grid-template-columns: repeat(4, 1fr); background: #222538; padding: 10px; border-radius: 8px; margin-bottom: 10px; font-size: 14px; text-align: right; }
+        .battle-zone { background: #fffdf0; color: #333; padding: 12px; border-radius: 10px; min-height: 60px; margin-bottom: 10px; display: flex; flex-direction: column; justify-content: center; align-items: center; border: 3px dashed #ffcb05; }
+        .trainer-battle { background: #ffe6e6; border-color: #e63946; }
+        button { background: #ffcb05; border: 2px solid #3b4cca; color: #3b4cca; font-size: 15px; padding: 6px 14px; border-radius: 20px; cursor: pointer; font-weight: bold; margin: 3px; }
+        button:hover { background: #3b4cca; color: #ffcb05; }
+        button:disabled { background: #ccc; border-color: #999; color: #666; cursor: not-allowed; }
+        .log { background: #000; color: #00ffcc; padding: 8px; height: 60px; overflow-y: auto; border-radius: 8px; text-align: right; font-family: monospace; font-size: 12px; }
+        
+        /* עיצוב תגיות הסוגים */
+        .type-badge {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 12px;
+            color: white;
+            font-size: 11px;
+            font-weight: bold;
+            margin: 0 2px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+            border: 1px solid rgba(255,255,255,0.3);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <div id="char-screen" class="overlay">
+            <h2>👦 עצב את המאמן שלך 👧</h2>
+            <div class="setup-options">
+                <div class="card" onclick="selectChar('red', 0xe63946)">🔴 אדום</div>
+                <div class="card" onclick="selectChar('blue', 0x00b4d8)">🔵 כחול</div>
+                <div class="card" onclick="selectChar('yellow', 0xffcb05)">🟡 צהוב</div>
+            </div>
+        </div>
+
+        <div id="poke-screen" class="overlay" style="display: none;">
+            <h2>🎒 בחר את הפוקימון ההתחלתי שלך! 🎒</h2>
+            <div class="setup-options">
+                <div class="card" onclick="selectStarter('צ\'רמנדר 🔥', 'אש')">
+                    🌱 צ'רמנדר<br><br><span class="type-badge" style="background:#ff5d5d;">אש</span>
+                </div>
+                <div class="card" onclick="selectStarter('בלבזור 🍃', 'דשא,רעל')">
+                    🍃 בלבזור<br><br>
+                    <span class="type-badge" style="background:#4caf50;">דשא</span>
+                    <span class="type-badge" style="background:#9c27b0;">רעל</span>
+                </div>
+                <div class="card" onclick="selectStarter('סקווירטל 💧', 'מים')">
+                    💧 סקווירטל<br><br><span class="type-badge" style="background:#5d8bf4;">מים</span>
+                </div>
+            </div>
+        </div>
+
+        <h2>🎮 Pokémon 3D: RPG Adventure 🎮</h2>
+        
+        <div class="status-bar">
+            <div>🎒 פוקדורים: <strong id="ui-balls" style="color: #ff4d6d;">30</strong></div>
+            <div>📍 מיקום: <strong id="ui-zone" style="color: #ffcb05;">דשא 🍃</strong></div>
+            <div>👤 מאמן: <strong id="ui-trainer" style="color: #fff;">-</strong></div>
+            <div id="ui-pokemon-container">⭐ שותף: <strong id="ui-pokemon" style="color: #00b4d8;">-</strong></div>
+        </div>
+
+        <div id="canvas-container"></div>
+
+        <div class="battle-zone" id="battle-zone">
+            <p style="margin: 0; color: #555;">🗺️ חקור את המפה! מצא פוקימונים בטבע או הלחם במאמנים.</p>
+        </div>
+
+        <div class="log" id="log">> ברוך הבא לעולם! השתמש בחצים כדי לזוז.</div>
+    </div>
+
+    <script>
+        // מילון צבעים לסוגים השונים
+        const typeColors = {
+            'אש': '#ff5d5d', 'מים': '#5d8bf4', 'דשא': '#4caf50',
+            'מעופף': '#8ca8f9', 'רעל': '#9c27b0', 'חרק': '#8bc34a',
+            'חשמל': '#ffc107', 'רגיל': '#b0bec5', 'אדמה': '#d4a373'
+        };
+
+        // פונקציה לייצור תגיות HTML של סוגים
+        function generateTypeHTML(typesArray) {
+            return typesArray.map(t => `<span class="type-badge" style="background:${typeColors[t] || '#555'};">${t}</span>`).join('');
+        }
+
+        // --- מידע והגדרות ---
+        const evolutionChain = {
+            "צ'רמנדר 🔥": { level: 5, next: "צ'רמיליון 🦖", newTypes: ["אש"], msg: "צ'רמנדר התפתח לצ'רמיליון!" },
+            "צ'רמיליון 🦖": { level: 9, next: "צ'ריזארד 🐉", newTypes: ["אש", "מעופף"], msg: "צ'ריזארד העוצמתי שלך כאן! (קיבל סוג מעופף)" },
+            "בלבזור 🍃": { level: 5, next: "איוויזור 🌺", newTypes: ["דשא", "רעל"], msg: "בלבזור התפתח לאיוויזור!" },
+            "איוויזור 🌺": { level: 9, next: "וינאזור 🌳", newTypes: ["דשא", "רעל"], msg: "וינאזור הענק הצטרף לצוות!" },
+            "סקווירטל 💧": { level: 5, next: "וורטורטל 🐢", newTypes: ["מים"], msg: "סקווירטל התפתח לוורטורטל!" },
+            "וורטורטל 🐢": { level: 9, next: "בלסטויז 🚀", newTypes: ["מים"], msg: "בלסטויז מוכן לקרב!" }
+        };
+
+        const wildPokemon = [
+            { name: "פידג'י 🐦", types: ["רגיל", "מעופף"], xp: 15 },
+            { name: "קטרפי 🐛", types: ["חרק"], xp: 10 },
+            { name: "ווידל 🪱", types: ["חרק", "רעל"], xp: 12 },
+            { name: "זובאט 🦇", types: ["רעל", "מעופף"], xp: 18 },
+            { name: "פיקאצ'ו ⚡", types: ["חשמל"], xp: 25 }
+        ];
+
+        const npcTrainers = [
+            { name: "באג קאצ'ר טום", x: 8, z: 8, pokeName: "באטרפרי 🦋", pokeTypes: ["חרק", "מעופף"], reqLevel: 2, xpReward: 40, defeated: false, mesh: null },
+            { name: "מאמנת מיסטי", x: 15, z: -10, pokeName: "סטארמי 🌟", pokeTypes: ["מים", "על-חושי"], reqLevel: 5, xpReward: 80, defeated: false, mesh: null },
+            { name: "בוס אש", x: -15, z: -15, pokeName: "נידוקינג 🦏", pokeTypes: ["רעל", "אדמה"], reqLevel: 8, xpReward: 150, defeated: false, mesh: null }
+        ];
+
+        let myPokemon = { name: '', types: [], level: 1, xp: 0, nextLevelXp: 30 };
+        let pokeballs = 30;
+        let isEncounter = false;
+        let currentEnemy = null;
+        let isTrainerBattle = false;
+
+        // --- אתחול והגדרת עולם ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0a0b10);
+        const camera = new THREE.PerspectiveCamera(60, 760 / 380, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(760, 380);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+        scene.add(new THREE.DirectionalLight(0xffffff, 0.5)).position.set(20, 40, 20);
+
+        const size = 50;
+        const colors = [0x38b000, 0x0077b6, 0x4a4e69, 0x004b23];
+        const positions = [[-1, 1], [1, 1], [-1, -1], [1, -1]];
+        for(let i=0; i<4; i++) {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(size/2, 1, size/2), new THREE.MeshLambertMaterial({color: colors[i]}));
+            mesh.position.set((size/4)*positions[i][0], -0.5, (size/4)*positions[i][1]);
+            scene.add(mesh);
+        }
+
+        const player = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.5, 1.2), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+        player.position.set(0, 0.75, 0);
+        scene.add(player);
+
+        const trainerMat = new THREE.MeshLambertMaterial({ color: 0x00b4d8 });
+        const trainerGeo = new THREE.CylinderGeometry(0.7, 0.7, 2, 16);
+        npcTrainers.forEach(t => {
+            const tMesh = new THREE.Mesh(trainerGeo, trainerMat);
+            tMesh.position.set(t.x, 1, t.z);
+            t.mesh = tMesh;
+            scene.add(tMesh);
+        });
+
+        const keys = { ArrowUp: false, ArrowDown: false, ArrowLeft: false, ArrowRight: false };
+        window.addEventListener('keydown', (e) => { if(e.key in keys) { keys[e.key] = true; e.preventDefault(); } });
+        window.addEventListener('keyup', (e) => { if(e.key in keys) keys[e.key] = false; });
+
+        function selectChar(name, hex) {
+            player.material.color.setHex(hex);
+            document.getElementById('char-screen').style.display = 'none';
+            document.getElementById('poke-screen').style.display = 'flex';
+        }
+
+        function selectStarter(name, typesString) {
+            myPokemon.name = name;
+            myPokemon.types = typesString.split(',');
+            document.getElementById('poke-screen').style.display = 'none';
+            updatePokemonUI();
+            animate();
+        }
+
+        function updatePokemonUI() {
+            const typesHtml = generateTypeHTML(myPokemon.types);
+            document.getElementById('ui-pokemon-container').innerHTML = `⭐ שותף: <strong style="color: #00b4d8;">${myPokemon.name} (רמה ${myPokemon.level})</strong> ${typesHtml}`;
+        }
+
+        function addLog(msg) {
+            const logDiv = document.getElementById('log');
+            logDiv.innerHTML += "<br>> " + msg;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        // --- לולאת המשחק המרכזית ---
+        const speed = 0.2;
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (!isEncounter) {
+                let moved = false;
+                if (keys.ArrowUp && player.position.z > -24) { player.position.z -= speed; moved = true; }
+                if (keys.ArrowDown && player.position.z < 24) { player.position.z += speed; moved = true; }
+                if (keys.ArrowLeft && player.position.x > -24) { player.position.x -= speed; moved = true; }
+                if (keys.ArrowRight && player.position.x < 24) { player.position.x += speed; moved = true; }
+
+                if (moved) {
+                    for (let t of npcTrainers) {
+                        if (!t.defeated) {
+                            const dist = Math.sqrt(Math.pow(player.position.x - t.x, 2) + Math.pow(player.position.z - t.z, 2));
+                            if (dist < 2.5) {
+                                triggerTrainerBattle(t);
+                                break;
+                            }
+                        }
+                    }
+                    if (!isEncounter && Math.random() < 0.005) {
+                        triggerWildEncounter();
+                    }
+                }
+            }
+
+            camera.position.set(player.position.x, player.position.y + 12, player.position.z + 15);
+            camera.lookAt(player.position);
+            renderer.render(scene, camera);
+        }
+
+        // --- מערכת קרבות ---
+        function triggerWildEncounter() {
+            isEncounter = true;
+            isTrainerBattle = false;
+            for (let k in keys) keys[k] = false;
+            
+            currentEnemy = wildPokemon[Math.floor(Math.random() * wildPokemon.length)];
+            const typesHtml = generateTypeHTML(currentEnemy.types);
+            
+            const bz = document.getElementById('battle-zone');
+            bz.className = "battle-zone";
+            bz.innerHTML = `
+                <h3 style="color: #111;">⚔️ פוקימון פראי הופיע! ⚔️</h3>
+                <p style="color: #333; font-size: 18px; margin: 5px 0;"><b>${currentEnemy.name}</b> ${typesHtml}</p>
+                <div>
+                    <button onclick="attackEnemy()">💥 הלחם!</button>
+                    <button onclick="catchPoke()" style="background:#2ec4b6; border-color:#0f9f90;">🔴 זרוק פוקדור</button>
+                    <button onclick="runAway()">🏃 ברח</button>
+                </div>
+            `;
+            addLog(`נתקלת ב-${currentEnemy.name} פראי!`);
+        }
+
+        function triggerTrainerBattle(trainer) {
+            isEncounter = true;
+            isTrainerBattle = true;
+            currentEnemy = trainer;
+            for (let k in keys) keys[k] = false;
+
+            const typesHtml = generateTypeHTML(trainer.pokeTypes);
+            const bz = document.getElementById('battle-zone');
+            bz.className = "battle-zone trainer-battle";
+            bz.innerHTML = `
+                <h3 style="color: #e63946;">❗️ קרב מאמנים! ${trainer.name} מאתגר אותך! ❗️</h3>
+                <p style="color: #333; margin: 5px 0; font-size: 16px;">הוא שלח את <b>${trainer.pokeName}</b>! ${typesHtml} <br><small>(מומלץ רמה ${trainer.reqLevel}+)</small></p>
+                <div>
+                    <button onclick="attackEnemy()">💥 תתקוף בכל הכוח!</button>
+                    <button disabled>🔴 זרוק פוקדור (חסום)</button>
+                    <button onclick="runAway()">🏃 נסיגה!</button>
+                </div>
+            `;
+            addLog(`! קרב נגד ${trainer.name} החל !`);
+        }
+
+        function attackEnemy() {
+            if (!currentEnemy) return;
+
+            if (isTrainerBattle) {
+                if (myPokemon.level >= currentEnemy.reqLevel || Math.random() < 0.3) {
+                    addLog(`🌟 ניצחת את ${currentEnemy.name}! קיבלת ${currentEnemy.xpReward} XP!`);
+                    myPokemon.xp += currentEnemy.xpReward;
+                    currentEnemy.defeated = true;
+                    currentEnemy.mesh.material.color.setHex(0x555555);
+                    currentEnemy.mesh.position.y = 0.5;
+                    checkLevelUp();
+                    endEncounter("ניצחת בקרב המאמנים!");
+                } else {
+                    addLog(`💀 הפוקימון שלך חלש מדי... ${currentEnemy.name} הביס אותך!`);
+                    player.position.z += 3; 
+                    endEncounter("הובסת. חזור שוב כשתהיה חזק יותר.");
+                }
+            } else {
+                addLog(`${myPokemon.name} הביס את ${currentEnemy.name}! (+${currentEnemy.xp} XP)`);
+                myPokemon.xp += currentEnemy.xp;
+                checkLevelUp();
+                endEncounter("ניצחת בקרב!");
+            }
+        }
+
+        function catchPoke() {
+            if (isTrainerBattle || pokeballs <= 0 || !currentEnemy) return;
+            pokeballs--;
+            document.getElementById('ui-balls').innerText = pokeballs;
+
+            if (Math.random() < 0.6) {
+                addLog(`🎉 תפסת את ${currentEnemy.name}!`);
+                myPokemon.xp += 15;
+                checkLevelUp();
+                endEncounter("תפיסה מוצלחת!");
+            } else {
+                addLog(`💨 ${currentEnemy.name} השתחרר!`);
+            }
+        }
+
+        function checkLevelUp() {
+            if (myPokemon.xp >= myPokemon.nextLevelXp) {
+                myPokemon.xp -= myPokemon.nextLevelXp;
+                myPokemon.level++;
+                myPokemon.nextLevelXp = Math.floor(myPokemon.nextLevelXp * 1.5);
+                addLog(`🌟 ${myPokemon.name} עלה לרמה ${myPokemon.level}! 🌟`);
+                
+                const evo = evolutionChain[myPokemon.name];
+                if (evo && myPokemon.level >= evo.level) {
+                    myPokemon.name = evo.next;
+                    myPokemon.types = evo.newTypes; // עדכון הסוגים של הפוקימון אם נוסף לו סוג!
+                    addLog(`✨ ${evo.msg}`);
+                }
+                updatePokemonUI();
+            }
+        }
+
+        function runAway() {
+            if (isTrainerBattle) {
+                addLog(`ברחת מהמאמן כמו פחדן!`);
+                player.position.z += 3;
+            } else {
+                addLog(`ברחת מהפוקימון הפראי.`);
+            }
+            endEncounter("ברחת מהקרב.");
+        }
+
+        function endEncounter(msg) {
+            isEncounter = false;
+            currentEnemy = null;
+            document.getElementById('battle-zone').className = "battle-zone";
+            document.getElementById('battle-zone').innerHTML = `<p style="margin: 0; color: #555;">${msg}</p>`;
+        }
+    </script>
+</body>
+</html>
